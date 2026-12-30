@@ -1,0 +1,54 @@
+name: Prova sul passato
+
+# Si lancia solo a mano: Actions -> Prova sul passato -> Run workflow
+on:
+  workflow_dispatch:
+    inputs:
+      dal:
+        description: 'Primo giorno (AAAA-MM-GG)'
+        default: '2026-11-01'
+      al:
+        description: 'Ultimo giorno (vuoto = due giorni fa)'
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: passato
+  cancel-in-progress: false
+
+jobs:
+  passato:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Programmi
+        run: pip install -r requirements.txt
+
+      - name: Scarico previsioni vecchie e misure vere, poi confronto
+        run: |
+          if [ -n "${{ inputs.al }}" ]; then AL="--al ${{ inputs.al }}"; else AL=""; fi
+          python dati/passato.py --dal "${{ inputs.dal }}" $AL --out passato
+
+      - name: Salvo i risultati nel repository (cartella passato)
+        if: always()
+        run: |
+          git config user.name "enrosadira-dati"
+          git config user.email "enrosadira-dati@users.noreply.github.com"
+          git add passato || true
+          git commit -m "prova sul passato" || true
+          git pull --rebase || true
+          git push || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prova-sul-passato
+          path: passato
