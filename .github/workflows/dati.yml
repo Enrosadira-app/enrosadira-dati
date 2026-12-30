@@ -1,0 +1,72 @@
+name: Dati meteo
+
+on:
+  schedule:
+    # ogni 3 ore, 1 ora e 50 dopo le corse di ICON-D2 (00, 03, 06 ... UTC)
+    - cron: '50 1,4,7,10,13,16,19,22 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: dati
+  cancel-in-progress: false
+
+jobs:
+  dati:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Programmi
+        run: pip install -r requirements.txt
+
+      - name: Riprendo i dati del giro prima (se un modello non si aggiorna, resta quello)
+        uses: actions/cache/restore@v4
+        with:
+          path: sito
+          key: sito-${{ github.run_id }}
+          restore-keys: sito-
+
+      - name: Scarico e preparo i dati
+        run: python dati/prendi.py --out sito
+
+      - name: Confronto con Open-Meteo (una volta al giorno e quando lo lanci a mano, solo in prova)
+        run: |
+          if [ "$(date -u +%H)" = "07" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            python dati/confronta.py sito || true
+          fi
+
+      - name: Pagina di presentazione
+        run: cp pagina/index.html pagina/lettore.js sito/ && touch sito/.nojekyll
+
+      - name: Salvo i dati per il prossimo giro
+        uses: actions/cache/save@v4
+        with:
+          path: sito
+          key: sito-${{ github.run_id }}
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: sito
+
+      - uses: actions/deploy-pages@v4
+
+      - name: Battito settimanale (GitHub spegne i programmi a orario dopo 60 giorni senza modifiche)
+        run: |
+          if [ "$(date -u +%u%H)" = "722" ]; then
+            date -u +%F > battito.txt
+            git config user.name "enrosadira-dati"
+            git config user.email "enrosadira-dati@users.noreply.github.com"
+            git add battito.txt && git commit -m "battito" && git push || true
+          fi
